@@ -1,6 +1,6 @@
 {
 	"name": "h2r-graphics",
-	"version": "3.10.4",
+	"version": "3.11.0",
 	"main": "index.js",
 	"scripts": {
 		"test": "echo \"Error: no test specified\" && exit 1",
