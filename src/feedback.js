@@ -72,5 +72,52 @@ export const initFeedbacks = (self) => {
 			}
 		},
 	}
+	const SCORE_GRAPHICS = SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'score')
+	const teamCount = Math.max(2, ...SCORE_GRAPHICS.map((c) => (Array.isArray(c.teams) ? c.teams.length : 0)))
+
+	feedbacks['score_active_team'] = {
+		type: 'boolean',
+		name: 'Score - Active team',
+		description: 'True when the chosen team is the active (highlighted) team on a score graphic.',
+		defaultStyle: {
+			bgcolor: combineRgb(0, 153, 51),
+			color: combineRgb(255, 255, 255),
+		},
+		options: [
+			{
+				type: 'dropdown',
+				label: 'Graphic',
+				id: 'graphicId',
+				default: SCORE_GRAPHICS.length > 0 ? SCORE_GRAPHICS[0].id : '',
+				choices: SCORE_GRAPHICS.map((c) => {
+					const { id, label } = graphicToReadableLabel(c)
+					return { id, label }
+				}),
+				allowCustom: true,
+				minChoicesForSearch: 0,
+				tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
+			},
+			{
+				type: 'dropdown',
+				label: 'Team',
+				id: 'team',
+				default: '1',
+				choices: [
+					{ id: 'none', label: 'None' },
+					...Array.from({ length: teamCount }, (_, i) => ({ id: `${i + 1}`, label: `${i + 1}` })),
+				],
+			},
+		],
+		callback: (feedback) => {
+			const graphics = self.SELECTED_PROJECT_GRAPHICS || []
+			const graphicId = resolveGraphicId(feedback.options.graphicId, graphics)
+			const activeTeam = graphics.find((g) => g.id === graphicId)?.activeTeam
+			// activeTeam is 1-based; the app stores a non-numeric value for "None".
+			const active = Number.isInteger(activeTeam) && activeTeam > 0 ? `${activeTeam}` : 'none'
+
+			return active === String(feedback.options.team)
+		},
+	}
+
 	return feedbacks
 }

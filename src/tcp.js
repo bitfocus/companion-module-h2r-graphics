@@ -1,7 +1,13 @@
 import io from 'socket.io-client'
 
-import { graphicToReadableLabel, replaceWithDataSource } from './utils.js'
-import { startStopTimer, startStopVideoAudioTimer } from './timer.js'
+import { graphicToReadableLabel, replaceWithDataSource, ografStepInfo } from './utils.js'
+import {
+	startStopTimer,
+	startStopVideoAudioTimer,
+	startStopBuildTimers,
+	buildTimerElements,
+	buildTimerValues,
+} from './timer.js'
 
 let socket = null
 
@@ -136,6 +142,39 @@ export const init_http = (self) => {
 								self.SELECTED_PROJECT_DYNAMIC_LISTS,
 							)
 						})
+
+					// Timer elements (3.5+) get a live HH:MM:SS value and their run state.
+					const timers = buildTimerElements(c)
+					timers.forEach(([itemId, item]) => {
+						variables.push(
+							{
+								variableId: `graphic_${id}_${itemId}`,
+								name: `${label}: ${item._id || itemId} (HH:MM:SS)`,
+							},
+							{
+								variableId: `graphic_${id}_${itemId}_state`,
+								name: `${label}: ${item._id || itemId} state (running/paused/reset)`,
+							},
+						)
+					})
+					Object.assign(variableValues, buildTimerValues(c))
+					startStopBuildTimers(self, c)
+				}
+
+				if (c.type === 'ograf') {
+					const { step, steps } = ografStepInfo(c)
+					variables.push(
+						{
+							variableId: `graphic_${id}_step`,
+							name: `${label}: Current step`,
+						},
+						{
+							variableId: `graphic_${id}_steps`,
+							name: `${label}: Number of steps (-1 if unknown)`,
+						},
+					)
+					variableValues[`graphic_${id}_step`] = step + 1
+					variableValues[`graphic_${id}_steps`] = steps
 				}
 
 				if (['video', 'audio'].includes(c.type)) {
@@ -184,6 +223,21 @@ export const init_http = (self) => {
 						})
 						variableValues[variableIdGrouped] = scoreGrouped.join(c.delimiter || '-')
 					})
+
+					// activeTeam is 1-based; "None" in the app stores a non-numeric value.
+					const activeTeam = Number.isInteger(c.activeTeam) && c.activeTeam > 0 ? c.activeTeam : null
+					variables.push(
+						{
+							variableId: `graphic_${id}_active_team`,
+							name: `Score - Active team number`,
+						},
+						{
+							variableId: `graphic_${id}_active_team_name`,
+							name: `Score - Active team name`,
+						},
+					)
+					variableValues[`graphic_${id}_active_team`] = activeTeam ?? ''
+					variableValues[`graphic_${id}_active_team_name`] = activeTeam ? (c.teams?.[activeTeam - 1]?.name ?? '') : ''
 				}
 
 				if (['social'].includes(c.type)) {
@@ -302,6 +356,6 @@ export const init_http = (self) => {
 		self.updateActions()
 		self.updatePresets()
 		self.updateFeedbacks()
-		self.checkFeedbacks('graphic_status')
+		self.checkFeedbacks('graphic_status', 'score_active_team')
 	})
 }

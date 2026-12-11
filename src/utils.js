@@ -56,6 +56,16 @@ export const resolveGraphicId = (value, graphics = []) => {
 	return byLabel ? byLabel.id : raw
 }
 
+// Where a multi-step OGraf graphic is up to, matching the app. The manifest's stepCount
+// defaults to 1 and -1 means the graphic doesn't know how many steps it has. `step` is
+// 0-based and clamped to the last step.
+export const ografStepInfo = (graphic) => {
+	const steps = graphic?.ograf?.manifest?.stepCount ?? 1
+	const raw = Math.max(0, parseInt(graphic?.ografStep, 10) || 0)
+	const step = steps < 0 ? raw : Math.min(raw, Math.max(0, steps - 1))
+	return { step, steps }
+}
+
 export const graphicToReadableLabel = (graphic) => {
 	let id = graphic.id
 	let label
@@ -216,6 +226,9 @@ export const graphicToReadableLabel = (graphic) => {
 	} else if (graphic.type === 'progress') {
 		label = `${graphic.name} (Progress - ${graphic.id})`
 		contents = `${graphic.name || 'Progress'}`
+	} else if (graphic.type === 'ograf') {
+		label = `${graphic.name || graphic.ograf?.manifest?.name || 'OGraf'} (OGraf - ${graphic.id})`
+		contents = `${graphic.name || graphic.ograf?.manifest?.name || 'OGraf'}`
 	} else {
 		label = `${graphic.type} (${graphic.id})`
 		contents = `${graphic.type} (${graphic.id})`

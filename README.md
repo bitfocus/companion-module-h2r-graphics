@@ -13,6 +13,21 @@ See HELP.md and LICENSE
 
 ## Changelog
 
+**v3.11.0**
+
+Support for H2R Graphics v3.5.
+
+- New: Timer actions (Run, Pause, Reset, Add/Remove time, Set duration) control Timer elements in Build graphics. Pick one timer element or leave it on "All timers in the graphic". Needs H2R Graphics 3.5.
+- New: Build graphic timer elements published as `graphic_<id>_<itemId>` (HH:MM:SS, live) and `graphic_<id>_<itemId>_state` (running/paused/reset) variables.
+- New: Update content - Score - Active team action, to highlight a team or clear it. Needs H2R Graphics 3.5.
+- New: Score - Active team feedback, plus `graphic_<id>_active_team` and `graphic_<id>_active_team_name` variables.
+- New: OGraf - Next step action for multi-step OGraf graphics, with `graphic_<id>_step` and `graphic_<id>_steps` variables. Needs H2R Graphics 3.5.
+- New: OGraf graphics show their name in graphic dropdowns.
+- New: Add/Remove time and Set duration work with the older Time and Big Timer graphics (count down / count up). Needs H2R Graphics 3.5, as earlier versions broke the graphic.
+- Fix: Set duration - Timer now lists Big Timer countdown and count up graphics.
+- Fix: Score team dropdowns list every team on the project's score graphics, not just teams 1 and 2.
+- Fix: Google Sheet - Select Row and List - Select Row did nothing for Next/Previous/Match until a row number had been typed in.
+
 **v3.10.2**
 
 - Fix: The connection got stuck on "Initializing" and never connected to H2R Graphics, caused by a build tooling change in v3.10.1.

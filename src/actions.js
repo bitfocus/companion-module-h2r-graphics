@@ -1,6 +1,12 @@
 import got from 'got'
 
-import { graphicToReadableLabel, durationToSeconds, durationToString, resolveGraphicId } from './utils.js'
+import {
+	graphicToReadableLabel,
+	durationToSeconds,
+	durationToString,
+	resolveGraphicId,
+	ografStepInfo,
+} from './utils.js'
 import { splitHex } from '@companion-module/base'
 
 const GRAPHIC_STATUS_TOGGLES = [
@@ -74,6 +80,96 @@ export const actionsV2 = (self) => {
 	const buildTextItems = (graphic) => Object.entries(graphic?.items || {}).filter(([, item]) => item?.type === 'STRING')
 
 	const BUILD_GRAPHICS = SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'build')
+
+	// H2R Graphics 3.5+ lets the timer routes drive TIMER elements inside Build graphics.
+	// Only countdowns and count ups have run/pause state; clock modes (time of day, to a
+	// time) can't be controlled, so graphics with only those aren't offered.
+	const buildTimerItems = (graphic) =>
+		Object.entries(graphic?.items || {}).filter(
+			([, item]) => item?.type === 'TIMER' && ['countdown', 'countup', undefined].includes(item.mode),
+		)
+	const BUILD_TIMER_GRAPHICS = BUILD_GRAPHICS.filter((c) => buildTimerItems(c).length > 0)
+
+	const TIMER_GRAPHIC_TYPES = [
+		'utility_speaker_timer',
+		'time_countdown',
+		'time_countup',
+		'big_time_countdown',
+		'big_time_countup',
+	]
+	// The older Time / Big Timer graphics keep their duration as an HH:MM:SS string. From
+	// 3.5 the jump and duration routes understand that (earlier versions crashed the
+	// graphic), but they still can't be run, paused or reset over the API.
+	const isLegacyTimer = (c) => ['time', 'big_time'].includes(c.type) && ['countdown', 'countup'].includes(c.timerType)
+
+	const timerGraphicOption = ({ legacy = false } = {}) => ({
+		type: 'dropdown',
+		label: 'Graphic',
+		id: 'graphicId',
+		choices: SELECTED_PROJECT_GRAPHICS.filter(
+			(c) => TIMER_GRAPHIC_TYPES.includes(c.type) || BUILD_TIMER_GRAPHICS.includes(c) || (legacy && isLegacyTimer(c)),
+		).map((c) => {
+			const { id, label } = graphicToReadableLabel(c)
+			return { id, label }
+		}),
+		allowCustom: true,
+		minChoicesForSearch: 0,
+		tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
+	})
+
+	// One list of every Build timer element, labelled with its graphic. The app matches
+	// `item` against the element's key or the custom ID set in the builder, so prefer the
+	// custom ID - it survives the graphic being rebuilt or copied to another project.
+	const timerItemOption = {
+		type: 'dropdown',
+		label: 'Timer element',
+		id: 'item',
+		default: '',
+		choices: [
+			{ id: '', label: 'All timers in the graphic' },
+			...BUILD_TIMER_GRAPHICS.flatMap((c) =>
+				buildTimerItems(c).map(([itemId, item]) => ({
+					id: item._id || itemId,
+					label: `${c.name || 'Build'}: ${item._id || itemId} (${item.mode === 'countup' ? 'count up' : 'countdown'})`,
+				})),
+			),
+		],
+		allowCustom: true,
+		minChoicesForSearch: 0,
+		tooltip: 'Build graphics only. Pick one timer element, or enter its ID as set in the builder.',
+		// Only shown for Build graphics. Labels are included so a graphic picked by its
+		// label still shows the option.
+		isVisibleData: BUILD_TIMER_GRAPHICS.flatMap((c) => [c.id, (c.label || '').trim().toLowerCase()]).filter(Boolean),
+		isVisible: (values, data) =>
+			data.includes(
+				String(values.graphicId ?? '')
+					.trim()
+					.toLowerCase(),
+			) || data.includes(values.graphicId),
+	}
+
+	// Timer routes take an optional ?item= to target one Build timer element.
+	const timerCommand = async (action, route) => {
+		const item = (await self.parseVariablesInString(String(action.options.item ?? ''))).trim()
+		const cmd = `graphic/${action.options.graphicId}/timer/${route}`
+		return item ? `${cmd}?item=${encodeURIComponent(item)}` : cmd
+	}
+
+	const SCORE_GRAPHICS = SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'score')
+	const OGRAF_GRAPHICS = SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'ograf')
+
+	// Score graphics start with two teams but more can be added, so offer as many as the
+	// biggest score graphic in the project has.
+	const SCORE_TEAM_CHOICES = Array.from(
+		{ length: Math.max(2, ...SCORE_GRAPHICS.map((c) => (Array.isArray(c.teams) ? c.teams.length : 0))) },
+		(_, i) => ({ id: `${i + 1}`, label: `${i + 1}` }),
+	)
+
+	const graphicChoices = (graphics) =>
+		graphics.map((c) => {
+			const { id, label } = graphicToReadableLabel(c)
+			return { id, label }
+		})
 
 	const GOOGLE_SHEET_CHOICES = Object.entries(SELECTED_PROJECT_GOOGLE_SHEETS).map(([key, sheet]) => ({
 		id: key,
@@ -897,138 +993,35 @@ export const actionsV2 = (self) => {
 		},
 		speakerTimerRun: {
 			name: 'Run/Resume - Timer',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					choices: [
-						...SELECTED_PROJECT_GRAPHICS.filter((c) =>
-							[
-								'utility_speaker_timer',
-								'time_countdown',
-								'time_countup',
-								'big_time_countdown',
-								'big_time_countup',
-							].includes(c.type),
-						).map((c) => {
-							const { id, label } = graphicToReadableLabel(c)
-
-							return {
-								id,
-								label,
-							}
-						}),
-					],
-					allowCustom: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
-				},
-			],
+			description: 'Speaker timers, countdowns, count ups and timer elements in Build graphics.',
+			options: [timerGraphicOption(), timerItemOption],
 			callback: async (action) => {
-				let cmd = `graphic/${action.options.graphicId}/timer/run`
-				await sendHttpMessage(cmd)
+				await sendHttpMessage(await timerCommand(action, 'run'))
 			},
 		},
 		speakerTimerReset: {
 			name: 'Reset - Timer',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					choices: [
-						...SELECTED_PROJECT_GRAPHICS.filter((c) =>
-							[
-								'utility_speaker_timer',
-								'time_countdown',
-								'time_countup',
-								'big_time_countdown',
-								'big_time_countup',
-							].includes(c.type),
-						).map((c) => {
-							const { id, label } = graphicToReadableLabel(c)
-
-							return {
-								id,
-								label,
-							}
-						}),
-					],
-					allowCustom: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
-				},
-			],
+			description: 'Speaker timers, countdowns, count ups and timer elements in Build graphics.',
+			options: [timerGraphicOption(), timerItemOption],
 			callback: async (action) => {
-				let cmd = `graphic/${action.options.graphicId}/timer/reset`
-				await sendHttpMessage(cmd)
+				await sendHttpMessage(await timerCommand(action, 'reset'))
 			},
 		},
 		speakerTimerPause: {
 			name: 'Pause - Timer',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					choices: [
-						...SELECTED_PROJECT_GRAPHICS.filter((c) =>
-							[
-								'utility_speaker_timer',
-								'time_countdown',
-								'time_countup',
-								'big_time_countdown',
-								'big_time_countup',
-							].includes(c.type),
-						).map((c) => {
-							const { id, label } = graphicToReadableLabel(c)
-
-							return {
-								id,
-								label,
-							}
-						}),
-					],
-					allowCustom: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
-				},
-			],
+			description: 'Speaker timers, countdowns, count ups and timer elements in Build graphics.',
+			options: [timerGraphicOption(), timerItemOption],
 			callback: async (action) => {
-				let cmd = `graphic/${action.options.graphicId}/timer/pause`
-				await sendHttpMessage(cmd)
+				await sendHttpMessage(await timerCommand(action, 'pause'))
 			},
 		},
 		speakerTimerJump: {
 			name: 'Add/Remove time - Timer',
+			description:
+				'Speaker timers, countdowns, count ups, Time / Big Timer graphics and timer elements in Build graphics. Time / Big Timer and Build need H2R Graphics 3.5 or later.',
 			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					choices: [
-						...SELECTED_PROJECT_GRAPHICS.filter((c) =>
-							[
-								'utility_speaker_timer',
-								'time_countdown',
-								'time_countup',
-								'big_time_countdown',
-								'big_time_countup',
-							].includes(c.type),
-						).map((c) => {
-							const { id, label } = graphicToReadableLabel(c)
-
-							return {
-								id,
-								label,
-							}
-						}),
-					],
-					allowCustom: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
-				},
+				timerGraphicOption({ legacy: true }),
+				timerItemOption,
 				{
 					type: 'textinput',
 					label: 'Amount in seconds (+/-)',
@@ -1048,34 +1041,16 @@ export const actionsV2 = (self) => {
 					return self.log('warn', `Add/Remove time: "${t}" is not a valid number of seconds.`)
 				}
 
-				let cmd = `graphic/${action.options.graphicId}/timer/jump/${seconds}`
-
-				await sendHttpMessage(cmd)
+				await sendHttpMessage(await timerCommand(action, `jump/${seconds}`))
 			},
 		},
 		speakerTimerDuration: {
 			name: 'Set duration - Timer',
+			description:
+				'Speaker timers, countdowns, count ups, Time / Big Timer graphics and timer elements in Build graphics. Time / Big Timer and Build need H2R Graphics 3.5 or later. For a count up this sets where it starts counting from.',
 			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					choices: [
-						...SELECTED_PROJECT_GRAPHICS.filter((c) =>
-							['utility_speaker_timer', 'time_countdown', 'time_countup'].includes(c.type),
-						).map((c) => {
-							const { id, label } = graphicToReadableLabel(c)
-
-							return {
-								id,
-								label,
-							}
-						}),
-					],
-					allowCustom: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
-				},
+				timerGraphicOption({ legacy: true }),
+				timerItemOption,
 				{
 					type: 'textinput',
 					label: 'Time (HH:MM:SS)',
@@ -1093,9 +1068,7 @@ export const actionsV2 = (self) => {
 					return self.log('warn', `Set duration - Timer: "${t}" is not a valid duration.`)
 				}
 
-				let cmd = `graphic/${action.options.graphicId}/timer/duration/${seconds}`
-
-				await sendHttpMessage(cmd)
+				await sendHttpMessage(await timerCommand(action, `duration/${seconds}`))
 			},
 		},
 		speakerTimerSetMessage: {
@@ -1204,10 +1177,7 @@ export const actionsV2 = (self) => {
 					label: 'Team number',
 					id: 'team',
 					default: '1',
-					choices: [
-						{ id: '1', label: '1' },
-						{ id: '2', label: '2' },
-					],
+					choices: SCORE_TEAM_CHOICES,
 				},
 				{
 					type: 'dropdown',
@@ -1250,6 +1220,79 @@ export const actionsV2 = (self) => {
 				let cmd = `graphic/${action.options.graphicId}/updateScore/${action.options.team}/${action.options.level}/${action.options.type}/${action.options.amount}`
 
 				sendHttpMessage(cmd)
+			},
+		},
+		updateScoreActiveTeam: {
+			name: 'Update content - Score - Active team',
+			description: 'Highlight a team on a score graphic (e.g. who has possession). Needs H2R Graphics 3.5 or later.',
+			options: [
+				{
+					type: 'dropdown',
+					label: 'Graphic',
+					id: 'graphicId',
+					default: SCORE_GRAPHICS.length > 0 ? SCORE_GRAPHICS[0].id : '',
+					choices: graphicChoices(SCORE_GRAPHICS),
+					allowCustom: true,
+					minChoicesForSearch: 0,
+					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
+				},
+				{
+					type: 'dropdown',
+					label: 'Active team',
+					id: 'team',
+					default: '1',
+					choices: [{ id: 'none', label: 'None' }, ...SCORE_TEAM_CHOICES],
+					allowCustom: true,
+					tooltip: 'A team number (1, 2, ...) or "none" to clear. Accepts variables.',
+				},
+			],
+			callback: async (action) => {
+				const team = (await self.parseVariablesInString(String(action.options.team ?? ''))).trim().toLowerCase()
+
+				if (team !== 'none' && !/^\d+$/.test(team)) {
+					return self.log('warn', `Score - Active team: "${team}" should be a team number or "none".`)
+				}
+
+				await sendHttpMessage(`graphic/${action.options.graphicId}/activeTeam/${team}`)
+			},
+		},
+		ografNextStep: {
+			name: 'OGraf - Next step',
+			description:
+				"Play the next step of a multi-step OGraf graphic, like the rundown's Next button. The graphic must be on air. Needs H2R Graphics 3.5 or later.",
+			options: [
+				{
+					type: 'dropdown',
+					label: 'Graphic',
+					id: 'graphicId',
+					default: OGRAF_GRAPHICS.length > 0 ? OGRAF_GRAPHICS[0].id : '',
+					choices: graphicChoices(OGRAF_GRAPHICS),
+					allowCustom: true,
+					minChoicesForSearch: 0,
+					tooltip: "Pick a graphic, or enter a graphic's label to keep this working across projects.",
+				},
+			],
+			callback: async (action) => {
+				const graphicId = resolveGraphicId(
+					await self.parseVariablesInString(String(action.options.graphicId ?? '')),
+					SELECTED_PROJECT_GRAPHICS,
+				)
+				const graphic = (self.SELECTED_PROJECT_GRAPHICS || []).find((c) => c.id === graphicId)
+				if (!graphic) {
+					return self.log('warn', `OGraf - Next step: graphic "${action.options.graphicId}" not found.`)
+				}
+
+				// Same rules as the rundown: steps only advance while the graphic is live, and
+				// never past the last step the manifest declares (-1 means no limit).
+				if (!['onair', 'cuedoff'].includes(graphic.status)) {
+					return self.log('info', `OGraf - Next step: take "${graphic.name || graphicId}" on air to step through it.`)
+				}
+				const { step, steps } = ografStepInfo(graphic)
+				if (steps > 0 && step >= steps - 1) {
+					return self.log('info', `OGraf - Next step: "${graphic.name || graphicId}" is already on its last step.`)
+				}
+
+				await sendHttpMessage(`graphic/${graphicId}/update`, { ografStep: step + 1 })
 			},
 		},
 		clearMapPins: {
@@ -1656,8 +1699,8 @@ export const actionsV2 = (self) => {
 					type: 'textinput',
 					label: 'Row number',
 					id: 'number',
+					default: '1',
 					required: true,
-					range: false,
 					useVariables: true,
 					isVisible: (values) => values.nextPreviousNumber === 'number',
 				},
@@ -1915,8 +1958,8 @@ export const actionsV2 = (self) => {
 					type: 'textinput',
 					label: 'Row number',
 					id: 'selectedRow',
+					default: '1',
 					required: true,
-					range: false,
 					useVariables: true,
 					isVisible: (values) => values.nextPreviousNumber === 'number',
 				},
