@@ -117,3 +117,59 @@ function setVideoAudioVariables(instance, timerKey, timeLeft) {
 		[`graphic_${timerKey}_ss`]: `${toTimeString(timeLeft, 'ss')}`,
 	})
 }
+
+// BUILD graphic timer elements (H2R Graphics 3.5+)
+//
+// The design lives on cue.items[itemId] (mode, duration, startOffset, onEnd) and the
+// live state on cue.timers[itemId] ({ state, endAt | startedAt | pausedTimeLeft |
+// pausedTimeElapsed }). A timer with no state yet hasn't been run, so it shows its
+// starting value. Clock modes (time of day, to a time) have no state and are skipped.
+
+export const buildTimerElements = (cue) =>
+	Object.entries(cue?.items || {}).filter(
+		([, item]) => item?.type === 'TIMER' && ['countdown', 'countup', undefined].includes(item.mode),
+	)
+
+function calculateBuildTimer(item, timer = {}) {
+	const now = Date.now()
+	const countup = item.mode === 'countup'
+	let ms
+
+	if (countup) {
+		if (timer.state === 'running') ms = now - timer.startedAt
+		else if (timer.state === 'paused') ms = timer.pausedTimeElapsed
+		else ms = Number(item.startOffset) || 0
+	} else {
+		if (timer.state === 'running') ms = timer.endAt - now
+		else if (timer.state === 'paused') ms = timer.pausedTimeLeft
+		else ms = Number(item.duration) || 0
+		// Build timers hold at zero unless set to run negative.
+		if ((item.onEnd ?? 'hold') === 'hold') ms = Math.max(0, ms)
+	}
+
+	return Number(ms) || 0
+}
+
+export function buildTimerValues(cue) {
+	const values = {}
+	for (const [itemId, item] of buildTimerElements(cue)) {
+		const ms = calculateBuildTimer(item, cue.timers?.[itemId])
+		values[`graphic_${cue.id}_${itemId}`] = toTimeString(ms)
+		values[`graphic_${cue.id}_${itemId}_state`] = cue.timers?.[itemId]?.state || 'reset'
+	}
+	return values
+}
+
+// Ticks the variables once a second while any of the graphic's timers is running. The
+// caller sets the initial values alongside the variable definitions.
+export function startStopBuildTimers(instance, cue) {
+	const timerKey = `${cue.id}__build`
+	const anyRunning = buildTimerElements(cue).some(([itemId]) => cue.timers?.[itemId]?.state === 'running')
+
+	clearInterval(intervalIdObj[timerKey])
+	delete intervalIdObj[timerKey]
+
+	if (anyRunning) {
+		intervalIdObj[timerKey] = setInterval(() => instance.setVariableValues(buildTimerValues(cue)), 1000)
+	}
+}
