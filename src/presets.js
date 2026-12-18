@@ -1,5 +1,12 @@
 import { combineRgb } from '@companion-module/base'
-import { graphicToReadableLabel, graphicColours, graphicIcons, replaceWithDataSource } from './utils.js'
+import {
+	graphicToReadableLabel,
+	graphicColours,
+	graphicIcons,
+	replaceWithDataSource,
+	buildLayers,
+	buildLayerRef,
+} from './utils.js'
 
 export const initPresets = (self) => {
 	const presets = {}
@@ -53,6 +60,110 @@ export const initPresets = (self) => {
 		feedbacks: [],
 	}
 
+	for (const [output, name] of [
+		['1', 'Output 1'],
+		['2', 'Output 2'],
+		['3', 'Output 3'],
+		['4', 'Output 4'],
+		['utility', 'Utility'],
+	]) {
+		presets[`Hide_${output}`] = {
+			type: 'button',
+			category: 'Basic actions',
+			name: `Hide all graphics on ${name}`,
+			style: {
+				text: `Hide all\\n${name}`,
+				size: '14',
+				color: combineRgb(255, 255, 255),
+				bgcolor: combineRgb(0, 0, 0),
+			},
+			steps: [
+				{
+					down: [
+						{
+							actionId: 'clear',
+							options: { output },
+						},
+					],
+					up: [],
+				},
+			],
+			feedbacks: [],
+		}
+	}
+
+	presets['AutoCueNext'] = {
+		type: 'button',
+		category: 'Basic actions',
+		name: 'Auto-cue next after Run (toggle)',
+		style: {
+			text: `Auto-cue\\n$(${self.label}:auto_cue_next)`,
+			size: '14',
+			color: combineRgb(255, 255, 255),
+			bgcolor: combineRgb(0, 0, 0),
+		},
+		steps: [
+			{
+				down: [
+					{
+						actionId: 'autoCueNext',
+						options: { state: 'toggle' },
+					},
+				],
+				up: [],
+			},
+		],
+		feedbacks: [
+			{
+				feedbackId: 'auto_cue_next',
+				options: {},
+				style: {
+					bgcolor: combineRgb(255, 170, 0),
+					color: combineRgb(0, 0, 0),
+				},
+			},
+		],
+	}
+
+	// A toggle for each Build layer, lit while the layer is shown.
+	for (const graphic of SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'build')) {
+		for (const [itemId, item] of buildLayers(graphic)) {
+			const layer = buildLayerRef(itemId, item)
+			presets[`BuildLayer_${graphic.id}_${itemId}`] = {
+				type: 'button',
+				category: 'Build layers',
+				name: `${graphic.name || 'Build'}: ${layer} (show/hide)`,
+				style: {
+					text: `${graphic.label || graphic.name || 'Build'}\\n${layer}`,
+					size: '14',
+					color: combineRgb(255, 255, 255),
+					bgcolor: combineRgb(0, 0, 0),
+				},
+				steps: [
+					{
+						down: [
+							{
+								actionId: 'buildLayerVisibility',
+								options: { graphicId: graphic.id, [`layer_${graphic.id}`]: layer, visibility: 'toggle' },
+							},
+						],
+						up: [],
+					},
+				],
+				feedbacks: [
+					{
+						feedbackId: 'build_layer_visible',
+						options: { graphicId: graphic.id, [`layer_${graphic.id}`]: layer },
+						style: {
+							bgcolor: combineRgb(0, 153, 51),
+							color: combineRgb(255, 255, 255),
+						},
+					},
+				],
+			}
+		}
+	}
+
 	const createPresetShowHide = (category, item) => {
 		let bgColour = graphicColours(item.type).bgColour
 		let pngIcon = self.config.usePngForPresets === 'true' ? graphicIcons(item.type).png : null
@@ -74,7 +185,7 @@ export const initPresets = (self) => {
 				SELECTED_PROJECT_DYNAMIC_LISTS,
 			),
 			style: {
-				text: `$(${self.config.label}:graphic_${item.id}_${labelSource})`,
+				text: `$(${self.label}:graphic_${item.id}_${labelSource})`,
 				png64: pngIcon,
 				pngalignment: 'center:center',
 				size: self.config.presetButtonTextSize || '18',
