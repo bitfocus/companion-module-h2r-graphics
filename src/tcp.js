@@ -1,27 +1,12 @@
 import io from 'socket.io-client'
 
-import {
-	graphicToReadableLabel,
-	replaceWithDataSource,
-	ografStepInfo,
-	mediaFileName,
-	msToString,
-	buildLayers,
-	buildLayerRef,
-} from './utils.js'
+import { graphicToReadableLabel, replaceWithDataSource, ografStepInfo } from './utils.js'
 import {
 	startStopTimer,
 	startStopVideoAudioTimer,
 	startStopBuildTimers,
 	buildTimerElements,
 	buildTimerValues,
-	MS_TIMER_TYPES,
-	timerMsValues,
-	speakerTimerWarningValues,
-	pickActiveTimer,
-	ACTIVE_TIMER_VARIABLES,
-	activeTimerValues,
-	trackAddedTime,
 } from './timer.js'
 
 let socket = null
@@ -74,29 +59,7 @@ export const init_http = (self) => {
 			const variables = []
 			const variableValues = {}
 
-			// On unless the project says false, as in the app's Run menu (H2R Graphics 3.6).
-			const autoCueNext = data.projects[self.config.projectId].autoCueNext !== false
-			variables.push({ variableId: 'auto_cue_next', name: 'Auto-cue next after Run (on/off)' })
-			variableValues['auto_cue_next'] = autoCueNext ? 'on' : 'off'
-
-			// The "current timer" (active_timer_*) follows the timer on air, else the one
-			// run last. Set before the cues so their timer ticks update it too.
-			const cues = data.projects[self.config.projectId].cues || []
-			const previousStates = self.TIMER_STATES
-			self.TIMER_STATES = {}
-			for (const t of cues.filter((t) => MS_TIMER_TYPES.includes(t?.type))) {
-				self.TIMER_STATES[t.id] = t.state
-				if (previousStates && t.state === 'running' && previousStates[t.id] !== 'running') {
-					self.LAST_RUN_TIMER_ID = t.id
-				}
-			}
-			trackAddedTime(self, cues)
-			const activeTimer = pickActiveTimer(cues, self.LAST_RUN_TIMER_ID)
-			self.ACTIVE_TIMER_ID = activeTimer?.id ?? null
-			variables.push(...ACTIVE_TIMER_VARIABLES)
-			Object.assign(variableValues, activeTimerValues(activeTimer, self.TIMER_ADDED_MS[activeTimer?.id] ?? 0))
-
-			const addCueVariables = (c) => {
+			data.projects[self.config.projectId].cues.map((c) => {
 				const { id, label, contents } = graphicToReadableLabel(c)
 				variables.push({
 					variableId: `graphic_${id}_contents`,
@@ -192,21 +155,9 @@ export const init_http = (self) => {
 								variableId: `graphic_${id}_${itemId}_state`,
 								name: `${label}: ${item._id || itemId} state (running/paused/reset)`,
 							},
-							{
-								variableId: `graphic_${id}_${itemId}_duration_ms`,
-								name: `${label}: ${item._id || itemId} Duration (ms)`,
-							},
-							{
-								variableId: `graphic_${id}_${itemId}_elapsed_ms`,
-								name: `${label}: ${item._id || itemId} Elapsed (ms)`,
-							},
-							{
-								variableId: `graphic_${id}_${itemId}_remaining_ms`,
-								name: `${label}: ${item._id || itemId} Remaining (ms, negative when over)`,
-							},
 						)
 					})
-					Object.assign(variableValues, buildTimerValues(c, self.TIMER_ADDED_MS))
+					Object.assign(variableValues, buildTimerValues(c))
 					startStopBuildTimers(self, c)
 				}
 
@@ -226,37 +177,7 @@ export const init_http = (self) => {
 					variableValues[`graphic_${id}_steps`] = steps
 				}
 
-				if (c.type === 'build') {
-					for (const [itemId, item] of buildLayers(c)) {
-						variables.push({
-							variableId: `graphic_${id}_${itemId}_visible`,
-							name: `${label}: ${buildLayerRef(itemId, item)} visible (true/false)`,
-						})
-						variableValues[`graphic_${id}_${itemId}_visible`] = !item?.hidden
-					}
-				}
-
-				const fileName = mediaFileName(c, self.SELECTED_PROJECT_MEDIA)
-				if (fileName !== null) {
-					variables.push({
-						variableId: `graphic_${id}_filename`,
-						name: `${label}: File name`,
-					})
-					variableValues[`graphic_${id}_filename`] = fileName
-				}
-
 				if (['video', 'audio'].includes(c.type)) {
-					const length = parseFloat(c.length)
-					variables.push({
-						variableId: `graphic_${id}_length`,
-						name: `${label}: Length (HH:MM:SS)`,
-					})
-					variableValues[`graphic_${id}_length`] = length > 0 ? msToString(Math.floor(length) * 1000) : ''
-					variables.push({
-						variableId: `graphic_${id}_length_ms`,
-						name: `${label}: Length (ms)`,
-					})
-					variableValues[`graphic_${id}_length_ms`] = length > 0 ? Math.round(length * 1000) : ''
 					variables.push({
 						variableId: `graphic_${id}_playing`,
 						name: `${label}: Playing status`,
@@ -277,10 +198,6 @@ export const init_http = (self) => {
 					variables.push({
 						variableId: `graphic_${id}_ss`,
 						name: `${label}: Time remaining (SS)`,
-					})
-					variables.push({
-						variableId: `graphic_${id}_remaining_ms`,
-						name: `${label}: Time remaining (ms)`,
 					})
 
 					startStopVideoAudioTimer(self, c)
@@ -323,40 +240,38 @@ export const init_http = (self) => {
 					variableValues[`graphic_${id}_active_team_name`] = activeTeam ? (c.teams?.[activeTeam - 1]?.name ?? '') : ''
 				}
 
-				// A Social graphic added from the Social page or Add graphic (H2R Graphics 3.6)
-				// holds only a placeholder message: no author, source or id until one is sent.
 				if (['social'].includes(c.type)) {
 					variables.push({
 						variableId: `graphic_${id}_author_display_name`,
 						name: `Social - Author (${id})`,
 					})
-					variableValues[`graphic_${id}_author_display_name`] = c.chat?.authorDetails?.displayName ?? ''
+					variableValues[`graphic_${id}_author_display_name`] = c.chat.authorDetails.displayName
 
 					variables.push({
 						variableId: `graphic_${id}_author_profile_image_url`,
 						name: `Social - Author Profile Image URL (${id})`,
 					})
-					variableValues[`graphic_${id}_author_profile_image_url`] = c.chat?.authorDetails?.profileImageUrl ?? ''
+					variableValues[`graphic_${id}_author_profile_image_url`] = c.chat.authorDetails.profileImageUrl
 
 					variables.push({
 						variableId: `graphic_${id}_source`,
 						name: `Social - Source (${id})`,
 					})
-					variableValues[`graphic_${id}_source`] = c.chat?.source ?? ''
+					variableValues[`graphic_${id}_source`] = c.chat.source
 
 					variables.push({
 						variableId: `graphic_${id}_chat_type`,
 						name: `Social - Chat Type (${id})`,
 					})
 
-					variableValues[`graphic_${id}_chat_type`] = c.chat?.snippet?.type ?? ''
+					variableValues[`graphic_${id}_chat_type`] = c.chat.snippet.type
 
 					variables.push({
 						variableId: `graphic_${id}_chat_id`,
 						name: `Social - Chat ID (${id})`,
 					})
 
-					variableValues[`graphic_${id}_chat_id`] = c.chat?.id ?? ''
+					variableValues[`graphic_${id}_chat_id`] = c.chat.id
 
 					variables.push({
 						variableId: `graphic_${id}_use_custom_image`,
@@ -405,25 +320,6 @@ export const init_http = (self) => {
 							name: `Seconds (${id})`,
 						},
 					)
-					if (MS_TIMER_TYPES.includes(c.type)) {
-						variables.push(
-							{ variableId: `graphic_${id}_duration_ms`, name: `${label}: Duration (ms)` },
-							{ variableId: `graphic_${id}_elapsed_ms`, name: `${label}: Elapsed (ms)` },
-							{
-								variableId: `graphic_${id}_remaining_ms`,
-								name: `${label}: Remaining (ms, negative when over)`,
-							},
-							{ variableId: `graphic_${id}_state`, name: `${label}: State (running/paused/reset)` },
-						)
-						Object.assign(variableValues, timerMsValues(c, self.TIMER_ADDED_MS[id] ?? 0))
-					}
-					if (c.type === 'utility_speaker_timer') {
-						variables.push(
-							{ variableId: `graphic_${id}_warning_s`, name: `${label}: Warning time (s remaining)` },
-							{ variableId: `graphic_${id}_critical_s`, name: `${label}: Critical time (s remaining)` },
-						)
-						Object.assign(variableValues, speakerTimerWarningValues(c))
-					}
 					return startStopTimer(self, c)
 				}
 				variableValues[`graphic_${id}_contents`] = replaceWithDataSource(
@@ -431,15 +327,7 @@ export const init_http = (self) => {
 					self.SELECTED_PROJECT_VARIABLES,
 					self.SELECTED_PROJECT_DYNAMIC_LISTS,
 				)
-			}
-			// One graphic with data the module doesn't expect shouldn't take the connection down.
-			for (const c of data.projects[self.config.projectId].cues || []) {
-				try {
-					addCueVariables(c)
-				} catch (e) {
-					self.log('warn', `Skipped variables for graphic ${c?.id} (${c?.type}): ${e.message}`)
-				}
-			}
+			})
 			Object.entries(dynamicText).map(([id, val]) => {
 				variables.push({
 					variableId: id,
@@ -468,6 +356,6 @@ export const init_http = (self) => {
 		self.updateActions()
 		self.updatePresets()
 		self.updateFeedbacks()
-		self.checkFeedbacks('graphic_status', 'score_active_team', 'auto_cue_next', 'build_layer_visible')
+		self.checkFeedbacks('graphic_status', 'score_active_team')
 	})
 }

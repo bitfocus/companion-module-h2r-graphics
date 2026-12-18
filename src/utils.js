@@ -1,100 +1,3 @@
-// Build graphic layers (H2R Graphics 3.6 can show and hide them over the API).
-const LAYER_TYPES = { STRING: 'text', RECTANGLE: 'shape', IMAGE: 'image', TIMER: 'timer' }
-
-export const buildLayers = (graphic) => Object.entries(graphic?.items || {})
-
-// The layer's custom ID from the builder if it has one, else its key. The app matches
-// either; the custom ID survives the graphic being rebuilt or copied to another project.
-export const buildLayerRef = (itemId, item) => item?._id || itemId
-
-export const buildLayerLabel = (itemId, item) => {
-	const type = LAYER_TYPES[item?.type] || 'layer'
-	const text =
-		item?.type === 'STRING' && item.default && item.default !== item._id
-			? ` "${String(item.default).slice(0, 24)}"`
-			: ''
-	return `${buildLayerRef(itemId, item)} (${type}${text})`
-}
-
-// Layer choices for some Build graphics. A custom ID shared by several layers is listed
-// once: the app changes every layer with it.
-const buildLayerChoices = (graphics, withGraphicName) => {
-	const choices = []
-	for (const c of graphics) {
-		for (const [itemId, item] of buildLayers(c)) {
-			const id = buildLayerRef(itemId, item)
-			if (choices.some((choice) => choice.id === id)) continue
-			const label = buildLayerLabel(itemId, item)
-			choices.push({ id, label: withGraphicName ? `${c.name || 'Build'}: ${label}` : label })
-		}
-	}
-	return choices
-}
-
-// Layer pickers to follow a `graphicId` option: one dropdown per Build graphic
-// (layer_<id>), shown only while that graphic is picked, plus `layer` (every layer, or
-// an ID) for a graphic given by label or variable, which can't be known while editing.
-export const buildLayerOptions = (buildGraphics, tooltip) => {
-	const common = {
-		type: 'dropdown',
-		label: 'Layer',
-		allowCustom: true,
-		useVariables: true,
-		minChoicesForSearch: 0,
-		tooltip,
-	}
-	const anyLayer = buildLayerChoices(buildGraphics, true)
-	return [
-		...buildGraphics.map((c) => {
-			const choices = buildLayerChoices([c], false)
-			return {
-				...common,
-				id: `layer_${c.id}`,
-				default: choices[0]?.id ?? '',
-				choices,
-				isVisibleData: c.id,
-				isVisible: (values, data) => values.graphicId === data,
-			}
-		}),
-		{
-			...common,
-			id: 'layer',
-			default: anyLayer[0]?.id ?? '',
-			choices: anyLayer,
-			isVisibleData: buildGraphics.map((c) => c.id),
-			isVisible: (values, data) => !data.includes(values.graphicId),
-		},
-	]
-}
-
-// The layer an action or feedback names: from the picker the editor showed, which
-// follows the graphic option as entered (not as resolved from a label or variable).
-export const chosenBuildLayer = (options = {}) => {
-	const perGraphic = options[`layer_${options.graphicId}`]
-	return perGraphic !== undefined && perGraphic !== '' ? perGraphic : (options.layer ?? '')
-}
-
-// Whether the layers `ref` names are visible, following the first match as the app's
-// toggle does. null when no layer matches.
-export const buildLayerVisible = (graphic, ref) => {
-	const match = buildLayers(graphic).find(([key, item]) => key === ref || (item?._id && item._id === ref))
-	return match ? !match[1]?.hidden : null
-}
-
-// The file an image, video or audio graphic plays, as the rundown shows it: the name it
-// was imported with ("intro.mp4"), since H2R stores files under a random name. Images
-// can come from a URL or a variable instead, which are shown as they are.
-export const mediaFileName = (graphic, media = []) => {
-	if (!['image', 'video', 'audio'].includes(graphic?.type)) return null
-	if (graphic.type === 'image') {
-		const location = { true: 'url', url: 'url', variable: 'variable' }[graphic.imageFromUrl] || 'media'
-		if (location !== 'media') return graphic[location] || ''
-	}
-	if (!graphic.filename) return ''
-	const item = media.find((m) => m?.filename === graphic.filename)
-	return item?.originalname || graphic.filename
-}
-
 export const msToString = (ms = 0) => {
 	let seconds = ms / 1000
 	let hours = parseInt(seconds / 3600)
@@ -224,7 +127,7 @@ export const graphicToReadableLabel = (graphic) => {
 		contents = `${graphic.title}`
 	} else if (graphic.type === 'social') {
 		label = `Social - ${graphic.id}`
-		contents = `${graphic.chat?.snippet?.displayMessage ?? ''}`
+		contents = `${graphic.chat.snippet.displayMessage}`
 	} else if (graphic.type === 'webpage') {
 		label = `${graphic.url} (Webpage - ${graphic.id})`
 		contents = `${graphic.url}`

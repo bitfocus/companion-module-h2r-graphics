@@ -13,24 +13,6 @@ See HELP.md and LICENSE
 
 ## Changelog
 
-**v3.12.0**
-
-Support for H2R Graphics v3.6.
-
-- New: Hide all can hide just one output (1-4 or Utility), with a preset for each. Needs H2R Graphics 3.6.
-- New: Auto-cue next after Run action (on/off/toggle), feedback, `auto_cue_next` variable and a toggle preset. Needs H2R Graphics 3.6.
-- New: Build - Show/Hide layer action (show/hide/toggle) for the layers of Build graphics. On air, the layer plays its own in or out animation. Pick a layer, or enter its ID from the builder; layers sharing an ID change together. Needs H2R Graphics 3.6.
-- New: Build - Layer visible feedback, `graphic_<id>_<layer>_visible` variables, and a show/hide preset for each layer under Build layers.
-- New: `graphic_<id>_filename` variable for image, video and audio graphics: the file's name as it was imported (or an image's URL or variable).
-- New: `graphic_<id>_length` variable for video and audio graphics (HH:MM:SS).
-- New: Timer variables in milliseconds, so other modules (such as a pixel clock speaker timer) can follow H2R timers: `graphic_<id>_duration_ms`, `_elapsed_ms`, `_remaining_ms` (negative when over) and `_state` for Time, Big Timer and Speaker Timer graphics, the same `_ms` set for Build graphic timer elements, and `graphic_<id>_length_ms` / `_remaining_ms` for video and audio.
-- New: Speaker Timer warning times as `graphic_<id>_warning_s` and `graphic_<id>_critical_s`.
-- New: "Current timer" variables with fixed names (`active_timer_duration_ms`, `_elapsed_ms`, `_remaining_ms`, `_state`, `_name`, `_id`), following the timer graphic on air or the one run last.
-- Change: With H2R Graphics 3.6, Run also cues the next graphic in the rundown, unless auto-cue next is turned off.
-- Fix: Timer and video/audio time variables showed `01:01:00` at zero, lost a minute or an hour when a countdown was over by exactly that much (`-00:00:00` at one minute over), and put a minus sign on the seconds part.
-- Fix: The connection crashed when the project had a Social graphic with no message yet, such as one added from H2R Graphics 3.6's Social page or Add graphic. A graphic with data the module doesn't expect is now skipped with a warning instead of crashing the connection.
-- Fix: Presets set to use the graphic's label showed nothing, as their text pointed at the wrong connection name.
-
 **v3.11.0**
 
 Support for H2R Graphics v3.5.

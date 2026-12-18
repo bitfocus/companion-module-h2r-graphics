@@ -6,8 +6,6 @@ import {
 	durationToString,
 	resolveGraphicId,
 	ografStepInfo,
-	buildLayerOptions,
-	chosenBuildLayer,
 } from './utils.js'
 import { splitHex } from '@companion-module/base'
 
@@ -235,48 +233,9 @@ export const actionsV2 = (self) => {
 		},
 		clear: {
 			name: 'Hide all',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Output',
-					id: 'output',
-					default: 'all',
-					choices: [
-						{ id: 'all', label: 'All outputs' },
-						{ id: '1', label: 'Output 1' },
-						{ id: '2', label: 'Output 2' },
-						{ id: '3', label: 'Output 3' },
-						{ id: '4', label: 'Output 4' },
-						{ id: 'utility', label: 'Utility' },
-					],
-					tooltip:
-						'Hide only the graphics set to show on one output (H2R Graphics 3.6). A graphic on several outputs leaves all of them.',
-				},
-			],
-			callback: async (action) => {
-				const output = action.options.output
-				// Actions saved before the option existed have no output: hide everything.
-				sendHttpMessage(output && output !== 'all' ? `clear/${output}` : `clear`)
-			},
-		},
-		autoCueNext: {
-			name: 'Auto-cue next after Run',
-			description: 'Cue the next graphic in the rundown each time Run is pressed. Needs H2R Graphics 3.6.',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Auto-cue next',
-					id: 'state',
-					default: 'toggle',
-					choices: [
-						{ id: 'on', label: 'On' },
-						{ id: 'off', label: 'Off' },
-						{ id: 'toggle', label: 'Toggle' },
-					],
-				},
-			],
-			callback: async (action) => {
-				await sendHttpMessage(`autoCueNext/${action.options.state}`)
+			options: [],
+			callback: async () => {
+				sendHttpMessage(`clear`)
 			},
 		},
 		draw_on: {
@@ -1884,51 +1843,6 @@ export const actionsV2 = (self) => {
 				}
 
 				await sendHttpMessage(`graphic/${graphic.id}/update`, body)
-			},
-		},
-		buildLayerVisibility: {
-			name: 'Build - Show/Hide layer',
-			description:
-				'Show, hide or toggle a layer of a Build graphic. On air, the layer plays its own in or out animation. Needs H2R Graphics 3.6.',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Graphic',
-					id: 'graphicId',
-					default: BUILD_GRAPHICS.length > 0 ? BUILD_GRAPHICS[0].id : '',
-					choices: BUILD_GRAPHICS.map((c) => {
-						const { id, label } = graphicToReadableLabel(c)
-						return { id, label }
-					}),
-					allowCustom: true,
-					useVariables: true,
-					minChoicesForSearch: 0,
-					tooltip: "Pick a graphic, or enter a graphic's ID, label or a variable.",
-				},
-				...buildLayerOptions(
-					BUILD_GRAPHICS,
-					'Pick a layer, or enter its ID as set in the builder. Give several layers the same ID to show and hide them together.',
-				),
-				{
-					type: 'dropdown',
-					label: 'Show/Hide',
-					id: 'visibility',
-					default: 'toggle',
-					choices: [
-						{ id: 'show', label: 'Show' },
-						{ id: 'hide', label: 'Hide' },
-						{ id: 'toggle', label: 'Toggle' },
-					],
-				},
-			],
-			callback: async (action) => {
-				const graphicId = (await self.parseVariablesInString(String(action.options.graphicId ?? ''))).trim()
-				const layer = (await self.parseVariablesInString(String(chosenBuildLayer(action.options)))).trim()
-				if (!graphicId || !layer) return self.log('warn', 'Build - Show/Hide layer needs a graphic and a layer.')
-
-				await sendHttpMessage(
-					`graphic/${encodeURIComponent(graphicId)}/item/${encodeURIComponent(layer)}/${action.options.visibility}`,
-				)
 			},
 		},
 		updateCustomHtmlTemplate: {
