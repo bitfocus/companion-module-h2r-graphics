@@ -1,5 +1,11 @@
 import { combineRgb } from '@companion-module/base'
-import { graphicToReadableLabel, resolveGraphicId } from './utils.js'
+import {
+	graphicToReadableLabel,
+	resolveGraphicId,
+	buildLayerOptions,
+	chosenBuildLayer,
+	buildLayerVisible,
+} from './utils.js'
 
 const GRAPHIC_STATUS_OPTIONS = [
 	{ id: 'ready', label: 'Ready' },
@@ -117,6 +123,55 @@ export const initFeedbacks = (self) => {
 
 			return active === String(feedback.options.team)
 		},
+	}
+
+	const BUILD_GRAPHICS = SELECTED_PROJECT_GRAPHICS.filter((c) => c.type === 'build')
+	feedbacks['build_layer_visible'] = {
+		type: 'boolean',
+		name: 'Build - Layer visible',
+		description: 'True while a layer of a Build graphic is shown (not hidden in the builder or by Companion).',
+		defaultStyle: {
+			bgcolor: combineRgb(0, 153, 51),
+			color: combineRgb(255, 255, 255),
+		},
+		options: [
+			{
+				type: 'dropdown',
+				label: 'Graphic',
+				id: 'graphicId',
+				default: BUILD_GRAPHICS.length > 0 ? BUILD_GRAPHICS[0].id : '',
+				choices: BUILD_GRAPHICS.map((c) => {
+					const { id, label } = graphicToReadableLabel(c)
+					return { id, label }
+				}),
+				allowCustom: true,
+				useVariables: true,
+				minChoicesForSearch: 0,
+				tooltip: "Pick a graphic, or enter a graphic's ID, label or a variable.",
+			},
+			...buildLayerOptions(BUILD_GRAPHICS, 'Pick a layer, or enter its ID as set in the builder.'),
+		],
+		callback: async (feedback, context) => {
+			const parse = async (value) =>
+				context?.parseVariablesInString ? context.parseVariablesInString(String(value ?? '')) : String(value ?? '')
+			const graphics = self.SELECTED_PROJECT_GRAPHICS || []
+			const graphicId = resolveGraphicId((await parse(feedback.options.graphicId)).trim(), graphics)
+			const graphic = graphics.find((g) => g.id === graphicId)
+			return buildLayerVisible(graphic, (await parse(chosenBuildLayer(feedback.options))).trim()) === true
+		},
+	}
+
+	feedbacks['auto_cue_next'] = {
+		type: 'boolean',
+		name: 'Auto-cue next after Run',
+		description: 'True while Run cues the next graphic in the rundown (H2R Graphics 3.6).',
+		defaultStyle: {
+			bgcolor: combineRgb(255, 170, 0),
+			color: combineRgb(0, 0, 0),
+		},
+		options: [],
+		// On unless the project says false, as in the app's Run menu.
+		callback: () => self.PROJECTS?.[self.config.projectId]?.autoCueNext !== false,
 	}
 
 	return feedbacks
